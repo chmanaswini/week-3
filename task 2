@@ -1,0 +1,161 @@
+# 03WT2 – Stacking Videos & Adding Soundtrack
+**Project:** Deep Learning-Based Visual Analytics of Molecular Dynamics Trajectories  
+**Week:** 3 | **Task:** 2
+
+---
+
+## Objective
+
+Stack the raw MD trajectory video, object-detected video, and segmented video vertically using FFmpeg's `vstack` filter. Remove original audio and add a new soundtrack to the final composed video.
+
+---
+
+## Prerequisites
+
+All three videos must have **identical dimensions**. The raw video is created from the original unprocessed frame set to ensure resolution matching.
+
+---
+
+## Step 1: Verify & Normalize Video Dimensions
+
+```bash
+# Check dimensions of each video
+ffprobe -v error -select_streams v:0 \
+  -show_entries stream=width,height \
+  -of default=noprint_wrappers=1 raw_md.mp4
+
+ffprobe -v error -select_streams v:0 \
+  -show_entries stream=width,height \
+  -of default=noprint_wrappers=1 output_detected.mp4
+
+ffprobe -v error -select_streams v:0 \
+  -show_entries stream=width,height \
+  -of default=noprint_wrappers=1 output_segmented.mp4
+```
+
+**Resize all to same dimension if needed (e.g., 640×480):**
+
+```bash
+ffmpeg -i raw_md.mp4 -vf scale=640:480 raw_resized.mp4
+ffmpeg -i output_detected.mp4 -vf scale=640:480 detected_resized.mp4
+ffmpeg -i output_segmented.mp4 -vf scale=640:480 segmented_resized.mp4
+```
+
+> **Note:** Raw video is created from the original (pre-detection) PNG frames to ensure pixel-perfect dimension matching with the annotated outputs.
+
+---
+
+## Step 2: Create Raw Video from Original Frames
+
+```bash
+# Generate raw video directly from original extracted frames
+ffmpeg -framerate 10 \
+       -i frames/frame_%04d.png \
+       -c:v libx264 -pix_fmt yuv420p \
+       raw_md.mp4
+```
+
+---
+
+## Step 3: Stack Videos Vertically using `vstack`
+
+```bash
+# Stack raw | detected | segmented vertically, remove audio with -an
+ffmpeg \
+  -i raw_resized.mp4 \
+  -i detected_resized.mp4 \
+  -i segmented_resized.mp4 \
+  -filter_complex "[0:v][1:v][2:v]vstack=inputs=3[v]" \
+  -map "[v]" \
+  -an \
+  stacked_silent.mp4
+```
+
+**Flag explanation:**
+| Flag | Purpose |
+|------|---------|
+| `vstack=inputs=3` | Stacks 3 video streams vertically |
+| `-an` | Removes all audio from output |
+| `-map "[v]"` | Maps only the composed video stream |
+
+**Final stacked video dimensions:** 640 × 1440 (3 × 480 rows)
+
+---
+
+## Step 4: Add New Soundtrack
+
+Choose a royalty-free audio track appropriate for a scientific visualization (e.g., ambient/electronic).
+
+```bash
+# Add new audio track to stacked silent video
+ffmpeg \
+  -i stacked_silent.mp4 \
+  -i soundtrack.mp3 \
+  -c:v copy \
+  -c:a aac \
+  -shortest \
+  final_md_visual.mp4
+```
+
+**Flag explanation:**
+| Flag | Purpose |
+|------|---------|
+| `-c:v copy` | No re-encoding of video (faster) |
+| `-c:a aac` | Encode audio to AAC |
+| `-shortest` | Trim output to the shorter of video/audio |
+
+---
+
+## Step 5: Add Text Labels to Each Panel (Optional Enhancement)
+
+```bash
+# Add panel labels: "Raw", "Detected", "Segmented"
+ffmpeg \
+  -i raw_resized.mp4 \
+  -vf "drawtext=text='RAW MD TRAJECTORY':fontcolor=white:fontsize=20:x=10:y=10" \
+  raw_labeled.mp4
+
+ffmpeg \
+  -i detected_resized.mp4 \
+  -vf "drawtext=text='OBJECT DETECTED':fontcolor=yellow:fontsize=20:x=10:y=10" \
+  detected_labeled.mp4
+
+ffmpeg \
+  -i segmented_resized.mp4 \
+  -vf "drawtext=text='SEGMENTED':fontcolor=cyan:fontsize=20:x=10:y=10" \
+  segmented_labeled.mp4
+```
+
+Then re-run the `vstack` command on the labeled versions.
+
+---
+
+## Final Output
+
+```
+final_md_visual.mp4
+├── Panel 1 (top):    Raw MD trajectory frames
+├── Panel 2 (middle): Object detection with bounding boxes
+├── Panel 3 (bottom): Instance segmentation masks
+└── Audio:            New ambient soundtrack (royalty-free)
+```
+
+---
+
+## File Summary
+
+| File | Description |
+|------|-------------|
+| `raw_resized.mp4` | Raw trajectory video (640×480) |
+| `detected_resized.mp4` | Detection output video (640×480) |
+| `segmented_resized.mp4` | Segmentation output video (640×480) |
+| `stacked_silent.mp4` | Vertically stacked, no audio |
+| `final_md_visual.mp4` | Final output with soundtrack |
+
+---
+
+## References
+
+- FFmpeg vstack filter: https://ffmpeg.org/ffmpeg-filters.html#vstack
+- FFmpeg drawtext filter: https://ffmpeg.org/ffmpeg-filters.html#drawtext
+- Royalty-free audio: https://freemusicarchive.org
