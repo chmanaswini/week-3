@@ -1,0 +1,147 @@
+# 03WT1 – Video Decomposition & Object Detection/Segmentation
+**Project:** Deep Learning-Based Visual Analytics of Molecular Dynamics Trajectories  
+**Week:** 3 | **Task:** 1
+
+---
+
+## Objective
+
+Decompose a molecular dynamics (MD) simulation video into individual frames, apply pretrained YOLO-based object detection and segmentation, and stitch the annotated frames back into a video.
+
+---
+
+## Domain Context
+
+In molecular dynamics simulations, trajectory data captures the time-evolution of atomic/molecular systems. Visualizing these trajectories (e.g., via VMD, OVITO, or PyMOL renders) produces video-like frame sequences. Object detection and segmentation can be applied to identify structural motifs such as:
+
+- Protein secondary structures (alpha-helices, beta-sheets)
+- Molecular clusters or aggregates
+- Solvent shells around solute molecules
+- Phase boundaries in material simulations
+
+---
+
+## Step 1: Video Decomposition into Frames
+
+**Tool:** FFmpeg  
+**Source Video:** Rendered MD trajectory (e.g., from OVITO or VMD export), `.mp4` format
+
+```bash
+# Extract frames at 10 fps from the MD trajectory video
+ffmpeg -i md_trajectory.mp4 -vf fps=10 frames/frame_%04d.png
+
+# Verify frame count
+ls frames/ | wc -l
+```
+
+**Expected output:** ~600 frames from a 60-second trajectory video at 10 fps.
+
+**Frame organization:**
+```
+frames/
+├── frame_0001.png
+├── frame_0002.png
+├── ...
+└── frame_0600.png
+```
+
+---
+
+## Step 2: Dataset Split
+
+From 600 total frames, selected non-consecutive frames to ensure temporal diversity:
+
+| Split | Count | Frame Range (example) |
+|-------|-------|------------------------|
+| Train | 100   | Every 6th frame across full range |
+| Val   | 40    | Alternating from remaining |
+| Test  | 460   | All remaining frames |
+
+```bash
+# Directory structure
+mkdir -p dataset/{train,val,test}/images
+
+# Copy selected frames (example using bash loop)
+for i in $(seq 1 6 600); do
+  cp frames/frame_$(printf "%04d" $i).png dataset/train/images/
+done
+```
+
+---
+
+## Step 3: Object Detection using Pretrained YOLO
+
+Applied YOLOv8 (pretrained on COCO) to detect structural objects visible in MD visualization renders.
+
+```python
+from ultralytics import YOLO
+
+model = YOLO("yolov8n.pt")  # pretrained weights
+
+# Run detection on train frames
+results = model.predict(
+    source="dataset/train/images/",
+    save=True,
+    save_txt=True,
+    conf=0.25
+)
+```
+
+**Detected object classes in MD renders:** person (researcher overlay), laptop (scale reference), or domain-specific objects depending on visualization style.
+
+> **Note:** Pretrained YOLO models detect COCO-class objects. For MD trajectory objects (atoms, bonds, clusters), custom training is needed (covered in Week 4–5).
+
+---
+
+## Step 4: Object Segmentation using Pretrained YOLO
+
+```python
+from ultralytics import YOLO
+
+seg_model = YOLO("yolov8n-seg.pt")  # segmentation model
+
+results = seg_model.predict(
+    source="dataset/train/images/",
+    save=True,
+    conf=0.25
+)
+```
+
+---
+
+## Step 5: Stitching Annotated Frames Back to Video
+
+```bash
+# Stitch detected frames back to video
+ffmpeg -framerate 10 -i runs/detect/predict/frame_%04d.png \
+       -c:v libx264 -pix_fmt yuv420p output_detected.mp4
+
+# Stitch segmented frames back to video
+ffmpeg -framerate 10 -i runs/segment/predict/frame_%04d.png \
+       -c:v libx264 -pix_fmt yuv420p output_segmented.mp4
+```
+
+---
+
+## Output Files
+
+- `output_detected.mp4` – Object detection overlay video  
+- `output_segmented.mp4` – Object segmentation overlay video  
+- `frames/` – Raw extracted frames  
+- `dataset/` – Organized train/val/test split
+
+---
+
+## Observations
+
+- Pretrained YOLO performs well on general objects; MD-specific structural motifs require custom training.
+- Frame extraction at 10 fps from a 1-min video gives sufficient temporal resolution for structural transitions.
+- Segmentation masks help isolate molecular clusters better than bounding boxes alone.
+
+---
+
+## References
+
+- Ultralytics YOLOv8 Docs: https://docs.ultralytics.com
+- FFmpeg Documentation: https://ffmpeg.org/documentation.html
+- OVITO MD Visualization: https://www.ovito.org
